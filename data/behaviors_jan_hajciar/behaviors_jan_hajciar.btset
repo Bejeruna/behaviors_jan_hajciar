@@ -1,6 +1,7 @@
 {
   "name": "behaviors_jan_hajciar",
   "trees": [
+    "Theseus\\GoStealthy.bt",
     "Theseus\\KillMinotaur.bt"
   ],
   "initScripts": [

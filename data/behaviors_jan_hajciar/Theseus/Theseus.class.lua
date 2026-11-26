@@ -32,7 +32,7 @@ return {
         behaviors = {
             Advance = {
                 description = 'Advance',
-                tree = 'KillMinotaur',
+                tree = 'GoStealthy',
                 parameters = {
                     destination = {
                         description = "Target position.",
@@ -43,7 +43,7 @@ return {
             },
             Move = {
                 description = 'Move',
-                tree = 'KillMinotaur',
+                tree = 'GoStealthy',
                 parameters = {
                     destination = {
                         description = "Target position.",

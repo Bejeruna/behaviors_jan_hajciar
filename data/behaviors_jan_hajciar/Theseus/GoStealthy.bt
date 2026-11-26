@@ -1,0 +1,541 @@
+{
+  "name": "wait and listen",
+  "id": "09ab746f-74be-42af-adfb-ac540d6d3066",
+  "type": "supervisedParallel",
+  "subtrees": [
+    {
+      "name": "Wait Forever",
+      "id": "5bc4e598-ed72-4f91-8f58-4c8065b9e372",
+      "type": "waitForever"
+    },
+    {
+      "name": "wait for msg and draw",
+      "id": "f1e7338e-2cdb-44d1-bd4f-a202414295c6",
+      "type": "sequence",
+      "subtrees": [
+        {
+          "name": "Wait for new target",
+          "id": "ffa6f69b-25d5-4219-a718-67bfd828a7eb",
+          "type": "waitUntil",
+          "condition": [
+            "return loc.lastKnownMinotaurPosition ~= arg.orderData.destination"
+          ]
+        },
+        {
+          "name": "Store target position",
+          "id": "c103390c-477e-4969-89cf-3ee4dfd7fccf",
+          "type": "scriptAction",
+          "script": [
+            "loc.lastKnownMinotaurPosition = arg.orderData.destination"
+          ]
+        },
+        {
+          "name": "Wait to Find Path",
+          "id": "258d801e-7998-4290-b8e8-1bb66f1fd5d1",
+          "type": "sequence",
+          "subtrees": [
+            {
+              "name": "find path",
+              "id": "35af5ebb-4d26-4376-a191-1b247ff19b87",
+              "type": "scriptAction",
+              "script": [
+                "loc.pathFuture = FindPath(self:GetPosition(), loc.lastKnownMinotaurPosition,{{ avoidance = 3 }})"
+              ]
+            },
+            {
+              "name": "loc.pathFuture",
+              "id": "760cd449-f374-4489-9b57-3ccb593c3a71",
+              "type": "waitUntil",
+              "condition": [
+                "return loc.pathFuture:IsReady()"
+              ]
+            },
+            {
+              "name": "save path",
+              "id": "541ba363-b94a-435a-b441-405d803504eb",
+              "type": "scriptAction",
+              "script": [
+                "loc.pathToMinotaur = loc.pathFuture:Value()",
+                "loc.pathFuture = nil"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Calculate corners",
+          "id": "953eda0d-4585-420c-9786-adf34d81e859",
+          "type": "scriptAction",
+          "script": [
+            "",
+            "",
+            "local path = loc.pathToMinotaur",
+            "local length = path:Length()",
+            "local cornerSize = 1 -- How big the area where soldier moves slowly is around corner",
+            "",
+            "loc.corners = {} -- Positions in 3D of start and end of the corner",
+            "loc.cornersDebugCenters = {} -- Positions in 3D of centers of the corners",
+            "loc.cornersPathIndices = {} -- Position along path indices of corner points",
+            "",
+            "local dir = path:DirectionAlongPath(0)",
+            "for i = 1, length do",
+            "    -- check angles along the path",
+            "\tlocal newDir = path:DirectionAlongPath(i)",
+            "    local turn = MathExt.AngleDiff(dir, newDir)",
+            "",
+            "    if math.abs(turn) > 20 then",
+            "        local cornerPosition = path:PositionAlongPath(i)",
+            "        table.insert(loc.cornersDebugCenters, cornerPosition)",
+            "",
+            "        -- Store a bit of space before and after the corner where the soldier will move slowly",
+            "        local startIndex = math.max(i - cornerSize, 0)",
+            "        local endIndex = math.min(i + cornerSize, length)",
+            "        local cornerStart = path:PositionAlongPath(startIndex)",
+            "        local cornerEnd = path:PositionAlongPath(endIndex)",
+            "",
+            "        table.insert(loc.corners, cornerStart)",
+            "        table.insert(loc.corners, cornerEnd)",
+            "        table.insert(loc.cornersPathIndices, startIndex)",
+            "        table.insert(loc.cornersPathIndices, endIndex)",
+            "    end",
+            "",
+            "    dir = newDir",
+            "end",
+            "",
+            "if loc.lastKnownMinotaurPosition ~= nil then",
+            "    -- Add minotaur position as the last target",
+            "    table.insert(loc.corners, path:PositionAlongPath(length))",
+            "    table.insert(loc.cornersPathIndices, length)",
+            "else",
+            "    -- Handle when minotaur is dead",
+            "    table.insert(loc.corners, self:GetPosition())",
+            "    table.insert(loc.cornersPathIndices, 0)",
+            "    table.insert(loc.cornersPathIndices, 0)",
+            "end",
+            "",
+            "",
+            "-- Start from the beginning",
+            "loc.nextCornerIndex = 1",
+            "loc.locationUpdate = true"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Logic",
+      "id": "75384670-a1fe-4495-8349-76a4cd7c0579",
+      "type": "selector",
+      "subtrees": [
+        {
+          "name": "Shoot minotaur",
+          "id": "15a0eead-a842-4078-b112-a7aae6d913d1",
+          "type": "fire",
+          "decorators": [
+            {
+              "id": "cdc88515-a176-458b-8af0-1ed134da3b04",
+              "type": "scriptCondition",
+              "name": "Sees enemy",
+              "script": [
+                "--local enemy = behaviors_dprk_base.EnemySensors.GetEnemyNearby(self, 20)",
+                "local enemy = nil",
+                "local pos = self:GetPosition()",
+                "local enemies = GetEntitiesInArea( Circle(self:GetPosition(), 20), { enemyOf = self })",
+                "",
+                "if #enemies > 0 and enemies[1]:IsAlive() and enemies[1]:Valid() then",
+                "    enemy = enemies[1]",
+                "end",
+                "",
+                "if enemy == nil or not self:IsVisible(enemy) then",
+                "    --DebugLog(\"Cannot see\")",
+                "    return false",
+                "end",
+                "",
+                "--DebugLog(\"Can see\")",
+                "loc.enemy = enemy",
+                "return true",
+                "",
+                "--local enemies = self:GetVisibleEnemies()",
+                "--DebugLog(\"Seeing: \" .. tostring(self:CanSeeEnemy()))",
+                "--if #enemies > 0 then",
+                "--    loc.enemy = enemies[1]",
+                "--    DebugLog(\"Can see\")",
+                "--    return true",
+                "--else",
+                "--    DebugLog(\"Cannot see\")",
+                "--    return false",
+                "--end"
+              ]
+            }
+          ],
+          "rounds": [
+            "self:ReqHeadingAimAtEntity(loc.enemy)",
+            "return 100"
+          ],
+          "forced": false
+        },
+        {
+          "name": "Is position set",
+          "id": "5da4c0a8-d964-4b82-9b69-eeecc13af113",
+          "type": "selector",
+          "subtrees": [
+            {
+              "name": "Reset move variables",
+              "id": "2af87c68-98f5-4897-91e2-6939de6ac349",
+              "type": "scriptAction",
+              "decorators": [
+                {
+                  "id": "5319718d-d90c-4c79-9070-752129a5b344",
+                  "type": "scriptCondition",
+                  "name": "New info",
+                  "script": [
+                    "return loc.locationUpdate"
+                  ]
+                }
+              ],
+              "script": [
+                "loc.isSlowdown = false",
+                "loc.nextCornerIndex = 1",
+                "loc.locationUpdate = false"
+              ]
+            },
+            {
+              "name": "Go by corners",
+              "id": "4eff53a3-7a8b-4c71-b4f3-6024fc3be78d",
+              "type": "sequence",
+              "subtrees": [
+                {
+                  "name": "Set speed limit",
+                  "id": "e04ac1e6-551f-4fac-93dd-a23e01146727",
+                  "type": "setEntitySpeedLimits",
+                  "movementSpeed": [
+                    "local limit = 100",
+                    "if loc.isSlowdown then",
+                    "    limit = 1",
+                    "end",
+                    "",
+                    "return limit"
+                  ]
+                },
+                {
+                  "name": "Move",
+                  "id": "7025c60a-e1c3-4c48-8d8f-9d20a52a99b2",
+                  "type": "parallel",
+                  "subtrees": [
+                    {
+                      "name": "Debug next target position",
+                      "id": "516fc58e-1890-48b9-aaef-0c7b6cdce1e2",
+                      "type": "scriptAction",
+                      "decorators": [
+                        {
+                          "id": "88c508a7-9732-43e9-93f2-cf06acc1c6bd",
+                          "type": "loopForever",
+                          "name": "Draw line"
+                        }
+                      ],
+                      "script": [
+                        "if",
+                        "    loc.lastKnownMinotaurPosition ~= nil and loc.nextCornerIndex ~= nil and loc.corners[loc.nextCornerIndex] ~= nil",
+                        "then",
+                        "    local OFFSET = Vec3(0,0,3)",
+                        "",
+                        "    -- green is slow, blue is fast",
+                        "    local r, g, b = 0, 0, 0",
+                        "    if loc.isSlowdown then",
+                        "        g = 1",
+                        "    else",
+                        "        b = 1",
+                        "    end",
+                        "",
+                        "    ai_core_public.draw.Line(",
+                        "        self:GetPosition() + OFFSET,",
+                        "        loc.corners[loc.nextCornerIndex] + OFFSET,",
+                        "        r, g, b, 1",
+                        "    )",
+                        "end"
+                      ]
+                    },
+                    {
+                      "name": "Move to next corner",
+                      "id": "5e1dca9d-791c-4a9f-88d2-23bf556c0598",
+                      "type": "move",
+                      "position": [
+                        "return loc.corners[loc.nextCornerIndex]"
+                      ]
+                    }
+                  ],
+                  "waitForAll": false
+                },
+                {
+                  "name": "Update corner",
+                  "id": "bb9a892d-2149-429a-ab20-897855324513",
+                  "type": "scriptAction",
+                  "script": [
+                    "loc.nextCornerIndex = loc.nextCornerIndex + 1",
+                    "",
+                    "-- Prevent going backwards at multiple corners close to each other",
+                    "if loc.cornersPathIndices[loc.nextCornerIndex] ~= nil and loc.cornersPathIndices[loc.nextCornerIndex] < loc.cornersPathIndices[loc.nextCornerIndex - 1] then",
+                    "    loc.nextCornerIndex = loc.nextCornerIndex + 1",
+                    "end",
+                    "--end",
+                    "",
+                    "loc.isSlowdown = loc.nextCornerIndex % 2 == 0 -- even numbers mean slow down",
+                    "",
+                    "if loc.nextCornerIndex > #loc.corners then",
+                    "    loc.nextCornerIndex = nil",
+                    "end"
+                  ]
+                }
+              ],
+              "decorators": [
+                {
+                  "id": "64092a7c-345b-47d5-b60a-13cfa481fb24",
+                  "type": "scriptCondition",
+                  "name": "Has corner info",
+                  "script": [
+                    "return loc.nextCornerIndex ~= nil and loc.corners ~= nil"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Wait Forever",
+              "id": "c1da2d8c-c7c2-4f57-b291-56971336a4cf",
+              "type": "waitForever"
+            }
+          ],
+          "decorators": [
+            {
+              "id": "14c706bc-8583-4053-8047-1ad4589181da",
+              "type": "loopForever",
+              "name": "Go to minotaur"
+            }
+          ],
+          "active": true
+        }
+      ],
+      "active": true
+    },
+    {
+      "name": "Debug",
+      "id": "887e9ef8-3a08-4d00-b908-b73ac2d3554a",
+      "type": "parallel",
+      "subtrees": [
+        {
+          "name": "Debug Path",
+          "id": "585cd99a-61cf-4771-b237-869db057d31b",
+          "type": "scriptAction",
+          "decorators": [
+            {
+              "id": "288b1b0e-d6f1-494b-91af-0da80d3fc760",
+              "type": "loopForever",
+              "name": "Draw path"
+            }
+          ],
+          "script": [
+            "if",
+            "    loc.pathToMinotaur ~= nil",
+            "then",
+            "    local OFFSET = Vec3(0,0,2) -- draw up",
+            "    ai_core_public.draw.Path( -- a package we packed, supplied by PepeAmpere",
+            "        loc.pathToMinotaur,",
+            "        1, 0, 1, 1,",
+            "        OFFSET",
+            "    )",
+            "end"
+          ]
+        },
+        {
+          "name": "Debug Corners",
+          "id": "94a84ed4-4c95-43ad-8f34-813e409cf793",
+          "type": "scriptAction",
+          "decorators": [
+            {
+              "id": "f1367bae-9d84-4ade-abb7-b2ac49848ea0",
+              "type": "loopForever",
+              "name": "Draw corners"
+            }
+          ],
+          "script": [
+            "if",
+            "    loc.corners ~= nil",
+            "then",
+            "    local OFFSET = Vec3(0,0,2) -- draw up",
+            "    for k, pos in pairs(loc.cornersDebugCenters) do",
+            "        ai_core_public.draw.Circle(",
+            "            pos + OFFSET,",
+            "            1,",
+            "            1, 0, 1, 1",
+            "        )",
+            "    end",
+            "",
+            "end"
+          ]
+        },
+        {
+          "name": "Debug destination",
+          "id": "78cb0318-e9c3-4279-b9ca-35138228712d",
+          "type": "scriptAction",
+          "decorators": [
+            {
+              "id": "23fcd557-68d3-41c2-bdf1-4c1e8c389a96",
+              "type": "loopForever",
+              "name": "Draw destination"
+            }
+          ],
+          "script": [
+            "DebugLog(tostring(arg.orderData.destination))"
+          ]
+        }
+      ],
+      "waitForAll": true
+    }
+  ],
+  "unlinked-trees": [
+    {
+      "name": "MinotaurPositionUpdate",
+      "id": "07f7d795-39aa-4bdc-9843-46b2faabd55e",
+      "type": "messageHandler",
+      "meta": {
+        "nodesInfo": [
+          {
+            "id": "07f7d795-39aa-4bdc-9843-46b2faabd55e",
+            "position": "400,662.666666666667"
+          }
+        ],
+        "editorObjects": []
+      },
+      "subject": "MinotaurPositionUpdate",
+      "handler": [
+        "if msg.value.position then",
+        "\tloc.lastKnownMinotaurPosition = msg.value.position",
+        "end"
+      ]
+    }
+  ],
+  "meta": {
+    "nodesInfo": [
+      {
+        "id": "09ab746f-74be-42af-adfb-ac540d6d3066",
+        "position": "1759.85,152.866666666667"
+      },
+      {
+        "id": "5bc4e598-ed72-4f91-8f58-4c8065b9e372",
+        "position": "513.85,372.866666666667"
+      },
+      {
+        "id": "f1e7338e-2cdb-44d1-bd4f-a202414295c6",
+        "position": "934.85,352.866666666667"
+      },
+      {
+        "id": "ffa6f69b-25d5-4219-a718-67bfd828a7eb",
+        "position": "600,487.666666666667"
+      },
+      {
+        "id": "c103390c-477e-4969-89cf-3ee4dfd7fccf",
+        "position": "812.5,487.666666666667"
+      },
+      {
+        "id": "258d801e-7998-4290-b8e8-1bb66f1fd5d1",
+        "position": "915.65,583.330952380953"
+      },
+      {
+        "id": "35af5ebb-4d26-4376-a191-1b247ff19b87",
+        "position": "709.85,740.366666666667"
+      },
+      {
+        "id": "760cd449-f374-4489-9b57-3ccb593c3a71",
+        "position": "909.85,740.366666666667"
+      },
+      {
+        "id": "541ba363-b94a-435a-b441-405d803504eb",
+        "position": "1084.85,740.366666666667"
+      },
+      {
+        "id": "953eda0d-4585-420c-9786-adf34d81e859",
+        "position": "1134.85,515.366666666667"
+      },
+      {
+        "id": "75384670-a1fe-4495-8349-76a4cd7c0579",
+        "position": "1884.85,327.866666666667"
+      },
+      {
+        "id": "15a0eead-a842-4078-b112-a7aae6d913d1",
+        "position": "1547.35,427.866666666667"
+      },
+      {
+        "id": "5da4c0a8-d964-4b82-9b69-eeecc13af113",
+        "position": "2159.85,440.366666666667"
+      },
+      {
+        "id": "2af87c68-98f5-4897-91e2-6939de6ac349",
+        "position": "1797.35,577.866666666667"
+      },
+      {
+        "id": "4eff53a3-7a8b-4c71-b4f3-6024fc3be78d",
+        "position": "2134.85,590.366666666667"
+      },
+      {
+        "id": "e04ac1e6-551f-4fac-93dd-a23e01146727",
+        "position": "1809.85,740.366666666667"
+      },
+      {
+        "id": "7025c60a-e1c3-4c48-8d8f-9d20a52a99b2",
+        "position": "2022.35,740.366666666667"
+      },
+      {
+        "id": "516fc58e-1890-48b9-aaef-0c7b6cdce1e2",
+        "position": "1809.85,852.866666666667"
+      },
+      {
+        "id": "5e1dca9d-791c-4a9f-88d2-23bf556c0598",
+        "position": "2247.35,877.866666666667"
+      },
+      {
+        "id": "bb9a892d-2149-429a-ab20-897855324513",
+        "position": "2397.35,752.866666666667"
+      },
+      {
+        "id": "c1da2d8c-c7c2-4f57-b291-56971336a4cf",
+        "position": "2447.35,577.866666666667"
+      },
+      {
+        "id": "887e9ef8-3a08-4d00-b908-b73ac2d3554a",
+        "position": "2759.85,277.866666666667"
+      },
+      {
+        "id": "585cd99a-61cf-4771-b237-869db057d31b",
+        "position": "2659.85,415.366666666667"
+      },
+      {
+        "id": "94a84ed4-4c95-43ad-8f34-813e409cf793",
+        "position": "2897.35,402.866666666667"
+      },
+      {
+        "id": "78cb0318-e9c3-4279-b9ca-35138228712d",
+        "position": "3122.35,393.446666666669"
+      }
+    ],
+    "editorObjects": [],
+    "canvasSize": "3840,2765.06666666667",
+    "gridPadding": "0,0.166666666666774"
+  },
+  "parameters": [
+    {
+      "name": "orderData",
+      "isOptional": false,
+      "defaultValue": "",
+      "evaluation": "passByReference"
+    }
+  ],
+  "locals": {
+    "lastKnownMinotaurPosition": "return nil",
+    "pathToMinotaur": "return nil",
+    "pathFuture": "return nil",
+    "corners": "return nil",
+    "cornersPathIndices": "return nil",
+    "nextCornerIndex": "return nil",
+    "isSlowdown": "return false",
+    "cornersDebugCenters": "return nil",
+    "enemy": "return nil",
+    "locationUpdate": "return false"
+  }
+}
